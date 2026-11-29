@@ -91,7 +91,7 @@ def verify_revision():
         relative = 'experiments/'+name
         assert hashlib.sha256((ROOT/relative).read_bytes()).hexdigest() == environment['source_sha256'][relative], relative
     figure_fonts = {}
-    for index in range(1,5):
+    for index in range(1,6):
         path = ROOT/'output'/'figures'/f'fig{index}.pdf'
         fonts = subprocess.check_output(['pdffonts',str(path)],text=True)
         assert 'Type 3' not in fonts and 'TrueType' in fonts, path

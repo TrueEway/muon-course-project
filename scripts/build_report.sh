@@ -9,4 +9,4 @@ BIBINPUTS="../../report:" bibtex main
 cd ../../report
 xelatex -interaction=nonstopmode -halt-on-error -output-directory=../output/pdf main.tex
 xelatex -interaction=nonstopmode -halt-on-error -output-directory=../output/pdf main.tex
-cp ../output/pdf/main.pdf ../output/pdf/Muon_Report.pdf
+cp ../output/pdf/main.pdf ../output/pdf/Matrix_Optimizer_Survey.pdf

@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('--tag',default='v1.1')
+    parser.add_argument('--tag',default='v1.2')
     args = parser.parse_args()
     tracked = subprocess.check_output(['git', 'ls-files', '-z'], cwd=ROOT).decode('utf-8').split('\0')
     output = ROOT / 'dist' / ('muon-course-project-'+args.tag+'.zip')

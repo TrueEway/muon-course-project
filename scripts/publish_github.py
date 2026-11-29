@@ -52,7 +52,7 @@ def request(token, path, payload=None):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--publish', action='store_true')
-    parser.add_argument('--tag', default='v1.1', help='Existing local tag to publish; older tags are never replaced')
+    parser.add_argument('--tag', default='v1.2', help='Existing local tag to publish; older tags are never replaced')
     args = parser.parse_args()
     token = credentials()
     user = request(token, '/user')
@@ -69,7 +69,7 @@ def main():
         verification = json.loads((ROOT/'output'/'verification.json').read_text(encoding='utf-8'))
         if verification.get('vision_formal_runs') != 21 or verification.get('revision_formal_runs') != 30:
             raise RuntimeError('Complete and verify all revised experiments before publishing.')
-        if verification['pdf_sha256'] != hashlib.sha256((ROOT/'output'/'pdf'/'Muon_Report.pdf').read_bytes()).hexdigest():
+        if verification['pdf_sha256'] != hashlib.sha256((ROOT/'output'/'pdf'/'Matrix_Optimizer_Survey.pdf').read_bytes()).hexdigest():
             raise RuntimeError('The report changed after verification.')
         visual_review = json.loads((ROOT/'output'/'visual_review.json').read_text(encoding='utf-8'))
         if visual_review.get('result') != 'passed' or visual_review.get('pdf_sha256') != verification['pdf_sha256']:

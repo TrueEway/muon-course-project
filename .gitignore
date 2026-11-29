@@ -23,3 +23,4 @@ output/pdf/*.xdv
 output/pdf/*.synctex.gz
 dist/
 local_runs/
+output/pdf/Muon_Report.pdf

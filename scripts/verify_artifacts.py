@@ -74,8 +74,11 @@ def main():
             annotation = item.get_object()
             if annotation.get('/A', {}).get('/URI'):
                 links.append(str(annotation['/A']['/URI']))
-    assert any('TrueEway/muon-course-project/tree/v1.1' in x for x in links), 'Code hyperlink missing'
-    assert (ROOT/'output'/'pdf'/'Muon_Report.pdf').read_bytes() == (ROOT/'output'/'pdf'/'main.pdf').read_bytes()
+    assert any('github.com/TrueEway/muon-course-project' in x for x in links), 'Code hyperlink missing'
+    assert 12 <= len(reader.pages) <= 14, 'Survey length must be 12-14 total pages'
+    assert all(term in text for term in ['Shampoo','SOAP','1.962','1.793','1.843']), 'Survey content missing'
+    assert not any(term in text for term in ['revision_audit','dc216a9cf99f21ec','35%','2609.39595']), 'Operational or deleted content remains'
+    assert (ROOT/'output'/'pdf'/'Matrix_Optimizer_Survey.pdf').read_bytes() == (ROOT/'output'/'pdf'/'main.pdf').read_bytes()
     from verify_revision import verify_revision
     revision = verify_revision()
     revised_audit = json.loads((ROOT/'output'/'revision_audit.json').read_text(encoding='utf-8'))

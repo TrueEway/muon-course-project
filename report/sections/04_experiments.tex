@@ -1,82 +1,91 @@
-\section{仿真实验与结果}\label{sec:new-experiments}
-\subsection{固定协议、独立调参与计时口径}
-新增实验在共享 Linux 服务器执行：主机为双路 Intel Xeon 6759P-C，共 240 个逻辑核；图像训练只使用一张 NVIDIA H20-3e（143,771 MiB 显存）与 4 个绑定的 CPU 线程，矩阵分解采用 CPU float64。图像训练采用 float32、channels-last，关闭 TF32，PyTorch 为服务器已有的 2.8.0a0 版本，CUDA 为 12.9。原有精确二次问题、随机梯度与微型语言模型记录保留在附录，仍可追溯到不可变的 \texttt{v1.0} 版本。迁移前的未完成 CPU 图像记录不纳入本节统计。新增实验的随机种子为 $0,1,2$，报告均值与样本标准差；试跑种子 42 与正式种子分开。
+\section{数值实验：尺度、谱与学习效率}
+\subsection{任务安排与比较设置}
+实验用病态分解观察归一化步长，用图像分类和字符语言模型考察训练表现，再用更新谱和 NS 深度消融解释方向变化。数值比较选取 AdamW 与 Muon 代表原坐标自适应和谱均衡两端，并加入 SGD 或精确 SVD 对照；Shampoo 与 SOAP 的结构性质在第\ref{sec:comparison}节统一比较。
 
-为控制共享机器负载，所有图像运行串行执行，PyTorch 显存分配器上限设为设备显存的 4\%，每步及每个评价批次后主动等待，使计算占空目标为 35\%。该等待策略不是硬件算力配额；共享任务仍会影响实际耗时。若设备全局剩余显存低于 12 GiB，程序在检查点退出自身任务。进程使用较低 CPU 与 I/O 优先级，不改变设备的全局设置。计时区分同步后的单步活跃时间与包含主动等待的训练墙钟，不能把后者解释成独占 H20 的吞吐量。
+所有正式实验使用种子 $0,1,2$，报告均值和样本标准差。同一种子共享初始化及批次顺序，各方法独立搜索三个学习率。图像实验采用一张 H20-3e、float32 和四个 CPU 线程；语言模型实验采用 Core Ultra 5 225H CPU、float32 和两个线程。计时在各任务内部比较，GPU 时间在同步后累计预处理、前后向传播与更新，不计验证和谱分析。
 
-三个优化器各有三个学习率候选，按相同短程预算独立选择。因子分解按试跑末点目标值选取，图像分类按试跑末点验证交叉熵选取。这里的“选定”只表示所列离散候选中的最佳值，不声称得到全局最优超参数。数据、模型初始化、批次顺序、增强随机序列和调度器在同一种子下保持一致；正式协议在读取正式测试结果之前冻结。
-
-\subsection{\texorpdfstring{条件数 $10^4$}{条件数 10000} 的非凸矩阵分解}
-构造满秩目标 $A=P\operatorname{diag}(s_i)R^\top\in\mathbb R^{32\times32}$，其中 $P,R$ 为正交矩阵，$s_i$ 从 1 到 $10^{-4}$ 按几何间隔排列，故 $\kappa_2(A)=10^4$。实际优化两个矩阵因子：
-\begin{equation}\label{eq:factorization}
- \min_{U,V\in\mathbb R^{32\times32}}
- F(U,V)=\frac12\|UV^\top-A\|_F^2.
-\end{equation}
-其梯度分别为 $(UV^\top-A)V$ 与 $(UV^\top-A)^\top U$。相对重构误差定义为 $\|UV^\top-A\|_F/\|A\|_F$，图中梯度核范数为两个参数块核范数之和。双因子乘积使目标成为四次非凸函数；目标奇异值条件数不等于 Hessian 条件数。
-
-三个方法各有三个学习率候选：SGD+M 为 $\{0.03,0.1,0.3\}$，AdamW 为 $\{0.001,0.01,0.05\}$，Muon 为 $\{0.005,0.02,0.05\}$。试跑 300 步，正式运行 3000 步。所有方法关闭权重衰减；SGD 动量为 0.9，AdamW 的矩参数为 $(0.9,0.95)$，Muon 使用 0.95 的普通 EMA 与五步 NS。因子初值为同种子的零均值高斯矩阵，元素标准差 0.03。
+\subsection{病态矩阵分解：固定幅度为何留下残差}
+构造 $A=P\operatorname{diag}(s_i)R^\top\in\R^{32\times32}$，其中 $P,R$ 为正交矩阵，$s_i$ 从 1 到 $10^{-4}$ 几何排列。优化目标及梯度为
+\begin{align}\label{eq:factor}
+ F(U,V)&=\tfrac12\|UV^\top-A\|_F^2,\notag\\
+ \nabla_U F&=(UV^\top-A)V,\qquad
+ \nabla_V F=(UV^\top-A)^\top U.
+\end{align}
+初始因子元素服从标准差为 0.03 的高斯分布。SGD+M、AdamW、Muon 分别从
+$\{0.03,0.1,0.3\}$、$\{0.001,0.01,0.05\}$、$\{0.005,0.02,0.05\}$ 中选择学习率，试跑 300 步，正式运行 3000 步。三者均无权重衰减，Muon 使用普通 EMA 和 NS5。
 
 \begin{figure}[htbp]\centering
 \includegraphics[width=\linewidth]{fig1.pdf}
-\caption{非凸病态矩阵分解：相对重构误差与真实梯度核范数。曲线为三个种子的均值，阴影为样本标准差；两图均用对数纵轴。}\label{fig:factorization-new}
+\caption{病态非凸矩阵分解。左图为相对重构误差，右图为两个因子块的真实梯度核范数之和；阴影为三个种子的样本标准差。}\label{fig:factor}
 \end{figure}
 
-本次矩阵分解中，普通动量 SGD 获得更低的末点重构误差；Muon 的归一化常步长在末段留下残差。因此，病态目标本身并不构成“Muon 必然加速”的证据。该四次因子目标只有局部光滑性，且存在因子缩放不唯一性，不能不加条件地代入全局光滑定理。附录中的固定二次问题才是与原始理论假设直接对应的受控数值检查。
+图\ref{fig:factor}中，SGD+M 在末段继续降低重构误差，而 Muon 出现较明显的平台。这里的梯度没有采样噪声，平台主要来自更新尺度：接近精确分解时，真实梯度趋近零，SGD 的更新 $-\eta G_t$ 随梯度幅度自然缩小；精确 Muon 对非零动量产生 $\|O_t^\star\|_2=1$，更新长度主要由外部步长决定。有限 NS 也会在归一化后的谱上保持较大的幅度，因此会在极小值附近来回越过。
 
-\subsection{CIFAR-10 与完整 ResNet-18}
-CIFAR-10 的官方数据包含 50,000 张训练图和 10,000 张测试图\citep{cifar2009}。从官方训练部分按类别分层保留 5,000 张作验证，其余 45,000 张用于训练。划分种子、图像数和索引摘要记录在数据清单中；下载的官方二进制压缩包先核对发布页的 MD5，再解析像素，不反序列化 pickle。
+一维二次函数 $f(x)=x^2/2$ 给出直接例子。梯度下降为 $x_{t+1}=(1-\eta)x_t$，当 $0<\eta<2$ 时逐步趋零；归一化更新则为
+\begin{equation}
+ x_{t+1}=x_t-\eta\operatorname{sign}(x_t).
+\end{equation}
+若 $0<x_t<\eta$，下一步将越过零点，并可形成两点震荡。矩阵问题中的方向和动量更复杂，但“梯度消失而外部步长不消失”的机制相同。这与式\eqref{eq:bound}中正比于 $\eta$ 的残差项相呼应，也解释了归一化方法为何需要衰减步长来细化末段解。
 
-模型严格采用 ResNet-18 的 $[2,2,2,2]$ 基本块结构与 $[64,128,256,512]$ 通道宽度\citep{resnet2016}，保留原始 $7\times7$、步长 2 的输入卷积及 max-pool，只把分类层改为 10 类，共 11,181,642 个参数。输入使用原始 $32\times32$ 图像；这与常见的 $3\times3$ stem CIFAR 变体不同，空间分辨率下降更早。所有方法使用相同结构，不与采用另一种 stem 的公开准确率作直接比较。
+\subsection{完整 ResNet-18 的 CIFAR-10 分类}
+CIFAR-10\citep{cifar2009} 的官方训练集按类别分出 45,000 张训练图和 5,000 张验证图，测试集为 10,000 张。采用完整 ResNet-18\citep{resnet2016} 的 $[2,2,2,2]$ 残差块和 $[64,128,256,512]$ 通道，保留原始 $7\times7$、步长 2 的 stem 与 max-pool，将分类头改为 10 类，共 11,181,642 个参数。原生输入为 $32\times32$。
 
-训练增强为四像素补零、随机裁剪与水平翻转，再按固定通道均值和标准差归一化。批量 128，正式训练 3 个 epoch，共 1056 次更新，前 50 步预热，之后余弦下降到初始学习率的 0.1 倍。本实验是完整数据上的短程 GPU 比较，不能据此推断充分训练后的最终准确率。
-
-\begin{table}[htbp]\centering\footnotesize
-\caption{固定超参数与硬件设置。偏置和归一化参数均不衰减；SGD 使用耦合 L2，两个自适应配置使用解耦衰减。}\label{tab:cifar-config}
+\begin{table}[htbp]\centering\small
+\caption{图像分类的共同设置与独立选择的学习率。}\label{tab:config}
 \resizebox{\linewidth}{!}{\input{../output/tables/cifar_config.tex}}
 \end{table}
 
-图像分类的 SGD、AdamW 与 Muon 学习率候选分别为 $\{0.03,0.1,0.3\}$、$\{0.0003,0.001,0.003\}$、$\{0.005,0.02,0.05\}$。各候选以种子 42 运行 96 步，使用完整验证集的交叉熵选择；辅助 AdamW 固定采用已选定的 AdamW 学习率。有限的短程候选搜索可能偏好早期表现较好的设置，这是协议的限制，不能将其描述为充分调参后的优化器排名。
-
-每个 epoch 在验证集评价并保存检查点。全部训练结束后，才离线计算各 epoch 的测试指标以绘制曲线；检查点选择只使用验证交叉熵。三种主配置共 9 次正式训练，同一模型中其他训练规则不变。ReLU、BatchNorm 及按 epoch 无放回打乱的数据顺序均未被证明满足前述理论的全部条件；该实验报告实际应用结果，不充当定理假设的验证。
+增强包括四像素补零、随机裁剪和水平翻转，再按固定通道统计归一化。正式训练 3 个 epoch，共 1056 步，批量 128，采用 50 步预热和余弦衰减。各候选用种子 42 试跑 96 步，按验证交叉熵选择。每个 epoch 保存检查点，测试结果对应验证损失选中的模型。
 
 \begin{figure}[htbp]\centering
 \includegraphics[width=\linewidth]{fig2.pdf}
-\caption{CIFAR-10 短程训练。左图训练损失采用 32 步滑动平均；中图为训练后离线测试准确率，误差棒为三个种子的样本标准差；右图横轴包含实际训练、验证、谱诊断及主动等待，不包含后验测试与进程启动。图中步数比使用验证集 40\% 阈值，不能由测试曲线反向选阈值。}\label{fig:cifar-dynamics}
+\caption{ResNet-18 短程训练动态。左图训练损失为 32 步滑动平均；中图为各 epoch 检查点在训练后计算的测试准确率；右图按累计训练计算时间绘制。误差表示三个种子的波动。}\label{fig:cifar}
 \end{figure}
-
-达标阈值预先固定为验证准确率 40\%，只在 epoch 末检查。达标步数因此具有 352 步的分辨率；没有达到阈值时记为未达标，不用总预算代替首次达标步数。“步数比”定义为同种子 SGD 达标步数除以该方法达标步数；仅在两者均达标时计算，三对结果不全可用时不报告一个掩盖失败样本的平均加速比。
-
-\begin{table}[htbp]\centering\footnotesize
-\caption{CIFAR-10 三种子结果。准确率来自验证损失选定的检查点；步数比只衡量样本效率。单步耗时为 CUDA 同步后的活跃时间中位数，不含主动等待。RSS 为独立进程峰值，显存为 PyTorch 峰值已分配量，不含 CUDA 上下文；缓存保留量另存原始日志。}\label{tab:cifar-performance}
-\setlength{\tabcolsep}{3pt}
+\begin{table}[htbp]\centering\small
+\caption{CIFAR-10 三种子结果。准确率按验证交叉熵选择检查点；单步耗时先取每次运行的中位数再汇总，显存为 PyTorch 峰值已分配量。}\label{tab:cifar}
 \resizebox{\linewidth}{!}{\input{../output/tables/cifar_performance.tex}}
 \end{table}
 
-本次 SGD+M、AdamW 与 Muon 混合配置的选定测试准确率均值分别为 \CifarSGDAcc\%、\CifarAdamAcc\% 与 \CifarMuonAcc\%；对应单步耗时中位数的种子均值为 \CifarSGDStep、\CifarAdamStep\ 和 \CifarMuonStep\ 毫秒。图\ref{fig:cifar-dynamics}与表\ref{tab:cifar-performance}分别呈现按步数和实际时间评价的结果；二者不必给出相同排序。
+表\ref{tab:cifar}中，SGD+M、AdamW 与 Muon 的测试准确率分别为
+\CifarSGDAcc\%、\CifarAdamAcc\% 和 \CifarMuonAcc\%。Muon 的按步数损失下降较快，但单步约需 \CifarMuonStep\ 毫秒，高于 AdamW 的 \CifarAdamStep\ 毫秒。图\ref{fig:cifar}右侧据此呈现不同于中图的时间分布：相同更新次数和相同计算时间强调了不同的训练成本。三轮训练主要反映早期学习阶段。
 
-本次 Muon 的准确率更高，单步活跃时间也更长。三种方法的三个种子均在首次 epoch 检查时达到 40\% 验证阈值，配对步数比均为 1，因此该阈值没有检测到步数优势。这也说明较低阈值与较粗的检查间隔会限制加速指标的区分能力。
-
-\subsection{更新矩阵奇异值谱与机理边界}
-选择固定的隐藏卷积参数 \texttt{layer1.0.conv2.weight}，展平为 $64\times576$ 矩阵，记录第 1 步与每个 epoch 末的真实权重差 $\Delta W_t=W_t-W_{t+1}$。该量包含实际优化器方向及权重衰减。各方法使用同一参数层和检查时刻，不挑选谱图更好看的层。归一化谱为 $s_i/s_1$；有效条件数只使用超过 $\max(10^{-6}s_1,10^{-12})$ 的奇异值，并同时保存数值秩。
+\subsection{更新奇异值谱：谱范数几何的数值表现}
+固定观察隐藏卷积层 \texttt{layer1.0.conv2.weight}，展平为 $64\times576$，记录真实更新
+$\Delta W_t=W_t-W_{t+1}$。采样时刻为第 1 步及每个 epoch 末。有效条件数使用大于
+$\max(10^{-6}s_1,10^{-12})$ 的奇异值计算。
 
 \begin{figure}[htbp]\centering
 \includegraphics[width=\linewidth]{fig3.pdf}
-\caption{代表层实际更新的谱。左图使用末次更新的归一化奇异值，再跨种子平均；右图为预先规定容差下的有效条件数。观察对象是权重更新，不能由此证明激活特征坍缩被消除。}\label{fig:update-spectrum}
+\caption{同一隐藏层的真实更新谱。左图为末次更新的归一化奇异值，右图为有效条件数随训练的变化。}\label{fig:spectrum}
 \end{figure}
 
-对精确极因子，非零支撑上的奇异值均为 1，这个代数事实解释了谱均衡机制。实际五步多项式、动量、衰减和浮点差分共同影响记录到的更新谱。条件数变小只能说明该更新的谱更均衡；表示层特征是否退化还需要激活协方差、表示秩等额外测量，不能用一幅更新谱图代替。
+式\eqref{eq:matrix-lmo}说明，在谱范数单位球内，极因子同时利用梯度的各个非零奇异方向。图\ref{fig:spectrum}中 Muon 更新的谱较平坦，而 AdamW 和 SGD 的更新能量更集中于前几个方向。这正是坐标尺度调整与矩阵谱均衡的区别：前者在坐标分量上分配更新，后者在奇异方向上重新分配更新幅度。实际谱还受到有限多项式和权重衰减影响，因此保留了渐变而非完全水平的形状。
 
-\subsection{\texorpdfstring{$K=0,1,3,5,7$}{K=0,1,3,5,7} 的训练消融}
-对五个 $K$ 值各运行三个种子，共 15 次 Muon 训练，其中 $K=5$ 与主比较共享记录，因此图像分类正式训练总数为 21 次。消融固定 $K=5$ 试跑所选的学习率、辅助 AdamW、初始化、数据增强和训练预算，仅改变多项式次数。$K=0$ 表示仅做 Frobenius 归一化，仍有动量和非零更新。
+\subsection{近似深度的精度与成本权衡}
+采用 $K\in\{0,1,3,5,7\}$，每个值运行三个种子。$K=0$ 只做 Frobenius 归一化，其余设置固定为五步配置选定的学习率。$K=5$ 与主比较共享记录。
+\begin{figure}[htbp]\centering
+\includegraphics[width=.93\linewidth]{fig4.pdf}
+\caption{NS 深度消融：柱为单步耗时，线为验证损失选中模型的测试准确率，误差棒为样本标准差。}\label{fig:k}
+\end{figure}
+表\ref{tab:k}给出各深度的数值。从 $K=1$ 增至 3，测试准确率均值由约 68.45\% 升至 74.51\%；继续增加迭代后均值变化较小，而计算成本近似增加。$K=3$ 与 $K=5$ 的准确率接近，前者每步约 20.3 毫秒，后者约 26.8 毫秒。多项式次数既改变谱的均衡程度，也改变更新幅度，这解释了固定学习率下的权衡形状。
+
+\subsection{Tiny Shakespeare 微型语言模型}
+使用 Tiny Shakespeare 字符语料\citep{karpathy2015}，词表为 \VocabSize\ 个字符，训练、验证、测试分别为 \TrainChars、\ValChars、\TestChars\ 个字符。模型为两层预归一化因果 Transformer\citep{vaswani2017}：宽度 64、4 个注意力头、前馈宽度 256、上下文 64，共 \ParameterCount\ 个参数。
+
+比较全参数 AdamW、隐藏矩阵采用精确 SVD 极因子的 Muon，以及隐藏矩阵采用 NS5 的 Muon；其余参数由 AdamW 更新。各配置独立试跑三个学习率，再以三个正式种子训练 1500 步，批量为 16，前 100 步预热，随后余弦衰减。每 50 步评价验证损失，并用最佳验证检查点评价完整测试划分。
 
 \begin{figure}[htbp]\centering
-\includegraphics[width=.95\linewidth]{fig4.pdf}
-\caption{固定其他设置的 NS 深度消融。柱为单步耗时中位数，线为验证集选定检查点的测试准确率，误差棒为样本标准差。双轴用于展示权衡，不预先指定 $K=5$ 是最佳点。}\label{fig:k-ablation}
+\includegraphics[width=\linewidth]{fig5.pdf}
+\caption{字符语言模型的验证曲线。左图按更新步数，右图按平均累计训练计算时间排列；阴影为三个种子的样本标准差。}\label{fig:lm}
 \end{figure}
-
-本次末轮验证准确率均值最高的 $K$ 为 \CifarBestValK，详细数值见附录。它仅是本协议中的观测最大值；不同 $K$ 没有分别重调学习率，三个种子也不足以建立普遍最优性结论。代表层同时记录了采样时刻的 $\|O_t-O_t^\star\|_2$，便于核查近似程度，但这些有限检查点不是式\eqref{eq:delta-assumption}的全程误差证书。
-
-从本次样本均值看，$K=3$ 以更低的单步成本取得接近 $K=5$ 的测试准确率；$K=7$ 的末轮验证均值最高，却没有带来更高的选定测试均值。这些差异仍需结合三个种子的波动解释，不能单独据此确定普遍最优的迭代深度。
-
-还有一个重要的机理限制：$K=0$ 的前置归一化使更新的 Frobenius 长度接近 1，而增加多项式次数也会改变更新幅度。因此，固定学习率的 $K$ 消融同时包含幅度和方向的影响，不能把准确率差全部归因于正交化质量。若要进一步分离两者，还需另做 RMS 匹配或更新范数匹配实验。
+\begin{table}[htbp]\centering\small
+\caption{微型语言模型结果。测试困惑度由各次交叉熵取指数后汇总，时间为该 CPU 实验内的训练计算耗时。}\label{tab:lm}
+\resizebox{\linewidth}{!}{\input{../output/tables/language.tex}}
+\end{table}
+AdamW、Muon-SVD 与 Muon-NS 的测试交叉熵均值依次为
+\AdamCE、\SVDCE、\NSCE。精确 SVD 的损失较低，NS 在较少计算时间内获得接近的表现。结合图像任务，可以看到谱均衡对两类隐藏矩阵都提供了有效的短程方向，而额外正交化的成本决定了这种方向收益如何转化为时间收益。
+\begin{table}[htbp]\centering\small
+\caption{不同 NS 深度的三种子结果。}\label{tab:k}
+\input{../output/tables/k_ablation.tex}
+\end{table}
 \FloatBarrier

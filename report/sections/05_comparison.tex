@@ -1,0 +1,30 @@
+\section{四类算法的横向对比分析}\label{sec:comparison}
+\subsection{更新几何、状态与计算量}
+表\ref{tab:panorama}概括四类方法。为统一计数，设单个矩阵参数含 $p=mn$ 个标量，$S=m^2+n^2$，$C=m^2n+mn^2$，$r=\min(m,n)$；每 $q$ 步刷新一次逆根或特征基。状态量不计参数、梯度、激活和临时工作区，计入缓存的逆根或特征基；float32 显存字节数为表中标量数的四倍。矩阵统计中的“二阶”均为梯度外积统计。
+
+\begin{table}[htbp]\centering\footnotesize
+\caption{矩阵参数优化算法全景对比。各复杂度为稠密矩阵的数量级。}\label{tab:panorama}
+\setlength{\tabcolsep}{4pt}
+\renewcommand{\arraystretch}{1.22}
+\begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}p{1.65cm}*{4}{>{\raggedright\arraybackslash}X}}
+\toprule
+性质 & Adam/AdamW & Shampoo & SOAP & Muon\\\midrule
+更新方向 & $\widehat M_t/(\sqrt{\widehat V_t}+\epsilon)$ & $L_t^{-1/4}G_tR_t^{-1/4}$ & $Q_L(\widehat{\widetilde M}_t/(\sqrt{\widehat{\widetilde V}_t}+\epsilon))Q_R^\top$ & $\operatorname{NS}_K(M_t)$ 或 $U_qV_q^\top$\\
+诱导几何 & 原坐标对角加权二次范数；瞬时归一化对应 $\ell_\infty$ & Kronecker 加权二次范数，见式\eqref{eq:shampoo-norm} & 旋转坐标中的对角加权二次范数 & 谱范数单位球，核范数为对偶\\
+持久状态 & $2p$ & 缓存逆根时 $2S$；动量另加 $p$ & $2p+2S$ & 矩阵组为 $p$；辅助组另计\\
+单步代价 & $O(p)$ & $O(C+(m^3+n^3)/q)$ & $O(C+(m^3+n^3)/q)$，多次基变换 & $O(Kmnr)$；精确 SVD 为 $O(mnr)$\\
+非凸收敛指标与阶数 & 满足有效步长条件的 Adam 类：$Q_T=O(\log T/\sqrt T)$；原始 Adam 有反例 & 原始论文给凸遗憾 $O(\sqrt T)$，未给统一非凸阶 & 原始论文侧重特征基等价与实证，未给统一随机非凸阶 & 本文所梳理的普通动量形式：$A_T=O(T^{-1/4})$\\
+参数范围 & 各类形状、偏置、归一化与嵌入 & 矩阵及高阶张量；大维度常分块 & 适合可承担换基开销的矩阵；大维度可单边化 & 隐藏矩阵及展开卷积；其他参数常配 AdamW\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Shampoo 与 SOAP 的大阶复杂度相同，但常数结构不同：SOAP 每步需要进入和离开特征坐标，Shampoo 的主要额外代价还包括逆根刷新。Muon 用较小 Gram 矩阵上的有限次乘法代替累计统计与求逆根，适合矩阵尺寸大、批量足以摊销矩阵计算的情形。对于一维参数，矩阵谱的作用退化，AdamW 的分组处理更直接。
+
+AdamW 与 SOAP 都保存一、二阶矩，差别是这些统计在哪个坐标系中解释；Shampoo 和 Muon 都直接使用矩阵方向，差别是是否累积历史二阶统计。这两条横向联系比简单按算法新旧排序更能说明各自的设计取舍。
+
+\subsection{如何比较非凸收敛结论}
+表中 $Q_T=\min_{t\leq T}\E\|\nabla f(W_t)\|_F^2$，而第 3 节的 $A_T$ 是平均核范数的一阶矩。Chen 等\citep{chen2019} 对满足有效步长和振荡控制条件的 Adam 类算法给出相应非凸阶；Reddi 等\citep{reddi2018} 则说明原始 Adam 在某些情形下会失效。因此，AdamW 的经验稳定性与一个无条件的统一收敛阶是不同的研究问题。
+
+Shampoo 原始结果是在线凸优化的结构化遗憾界\citep{shampoo2018}，SOAP 的原始分析主要解释特征基中的自适应关系\citep{soap2024}。这些结论分别回答了几何结构、平均损失与非凸平稳性的问题。选择方法时，应把理论指标与任务中的计算预算、矩阵形状及早期学习表现结合起来，而不是直接按不同指标的指数大小排序。
+\FloatBarrier

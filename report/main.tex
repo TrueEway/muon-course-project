@@ -1,6 +1,8 @@
 \documentclass[11pt,a4paper,fontset=fandol]{ctexart}
-\usepackage[top=23mm,bottom=24mm,left=24mm,right=24mm]{geometry}
-\usepackage{amsmath,amssymb,amsthm,bm,mathtools}
+\usepackage[top=22mm,bottom=23mm,left=23mm,right=23mm]{geometry}
+\usepackage{amsmath,amsthm,mathtools}
+\usepackage{unicode-math}
+\setmathfont{Latin Modern Math}
 \usepackage{graphicx,booktabs,array,tabularx,multirow}
 \usepackage[ruled,vlined,linesnumbered]{algorithm2e}
 \SetAlgorithmName{算法}{算法}{算法目录}
@@ -8,33 +10,25 @@
 \SetKwInput{KwOut}{输出}
 \usepackage{enumitem,float,placeins,xcolor,fancyhdr}
 \usepackage[numbers,sort&compress]{natbib}
-\usepackage{url}
 \usepackage[unicode,colorlinks=true,linkcolor=blue!45!black,citecolor=blue!45!black,urlcolor=blue!55!black]{hyperref}
 \usepackage{microtype}
 \setmainfont{TeX Gyre Termes}
-\setmonofont{Latin Modern Mono}[Scale=0.86]
+\setmonofont{Latin Modern Mono}[Scale=0.88]
 \linespread{1.12}
 \raggedbottom
-\setlength{\parskip}{0.25em}
+\setlength{\parskip}{0.18em}
 \setlength{\emergencystretch}{2em}
 \setlength{\headheight}{15pt}
-\setlength{\textfloatsep}{12pt plus 3pt minus 2pt}
-\setlength{\floatsep}{10pt plus 3pt minus 2pt}
-\setlist[itemize]{leftmargin=1.7em,itemsep=0.12em,topsep=0.25em}
-\setlist[enumerate]{leftmargin=2em,itemsep=0.12em,topsep=0.25em}
-\pagestyle{fancy}
-\fancyhf{}
-\fancyhead[L]{\small Muon 优化算法的理论与仿真}
+\setlength{\textfloatsep}{10pt plus 2pt minus 2pt}
+\setlength{\floatsep}{9pt plus 2pt minus 2pt}
+\setlist[itemize]{leftmargin=1.7em,itemsep=0.1em,topsep=0.2em}
+\pagestyle{fancy}\fancyhf{}
+\fancyhead[L]{\small 面向矩阵参数的优化算法演进综述}
 \fancyhead[R]{\small 优化与博弈课程大作业}
 \fancyfoot[C]{\thepage}
-\renewcommand{\headrulewidth}{0.3pt}
-\ctexset{section={format=\Large\bfseries},subsection={format=\large\bfseries},subsubsection={format=\normalsize\bfseries}}
-\newtheorem{assumption}{假设}[section]
+\ctexset{section={format=\Large\bfseries},subsection={format=\large\bfseries}}
 \newtheorem{lemma}{引理}[section]
 \newtheorem{theorem}{定理}[section]
-\newtheorem{corollary}{推论}[section]
-\theoremstyle{remark}
-\newtheorem{remark}{说明}[section]
 \renewcommand{\proofname}{证明}
 \newcommand{\R}{\mathbb R}
 \newcommand{\E}{\mathbb E}
@@ -43,34 +37,25 @@
 \newcommand{\nuc}[1]{\left\lVert#1\right\rVert_*}
 \newcommand{\inner}[2]{\left\langle#1,#2\right\rangle}
 \newcommand{\polar}{\operatorname{polar}}
-\newcommand{\CodeURL}{https://github.com/TrueEway/muon-course-project}
 \input{../output/tables/macros.tex}
 \input{../output/tables/revision_macros.tex}
 \graphicspath{{../output/figures/}}
-\title{\vspace{-1.2em}\bfseries Muon 优化算法\\[0.25em]\Large 矩阵更新机制、随机非凸收敛分析与仿真研究}
+\title{\vspace{-1.4em}\bfseries 面向矩阵参数的优化算法演进综述\\[.25em]\Large 从 AdamW、Shampoo、SOAP 到 Muon}
 \author{优化与博弈课程大作业}
 \date{2026 年 11 月}
-\hypersetup{pdftitle={Muon优化算法：矩阵更新机制、随机非凸收敛分析与仿真研究},pdfauthor={}}
-
+\hypersetup{pdftitle={面向矩阵参数的优化算法演进综述：从AdamW、Shampoo、SOAP到Muon},pdfauthor={}}
 \begin{document}
-\maketitle
-\thispagestyle{empty}
+\maketitle\thispagestyle{empty}
 \begin{abstract}
-Muon 对动量矩阵作近似极分解后更新参数，利用谱范数与核范数的对偶关系保留矩阵方向结构。本文完整推导精确版本的确定性与随机非凸收敛界，并补充一个显式含谱范数近似误差 $\delta$ 的条件定理：若全程误差统一小于 1，在 $\eta=\Theta(T^{-3/4})$、$1-\beta=\Theta(T^{-1/2})$ 的调度下，平均期望梯度核范数为 $O(T^{-1/4})$。同时说明固定五步多项式并不自动满足该全程误差假设。实验新增条件数 $10^4$ 的非凸矩阵分解、完整 ResNet-18 的 CIFAR-10 比较，以及 $K=0,1,3,5,7$ 的三种子训练消融。SGD+M、AdamW 与五步 Muon 混合的选定测试准确率分别为 \CifarSGDAcc\%、\CifarAdamAcc\% 与 \CifarMuonAcc\%；Muon 相对于 SGD 的验证阈值配对步数比为 \CifarMuonSpeed。图表同时报告更新谱、单步活跃时间和显存开销，未达阈值时保留未达标记录。新实验采用固定预算，原始日志、绘图入口和分章节源码见\href{https://github.com/TrueEway/muon-course-project/tree/v1.1}{公开代码仓库}。
+神经网络权重的矩阵结构为优化器设计提供了比逐坐标缩放更丰富的选择。本文以预条件结构和最速下降几何为线索，综述 Adam/AdamW、Shampoo、SOAP 与 Muon 四类方法：AdamW 在原坐标中估计对角尺度，Shampoo 用左右二阶统计构造 Kronecker 预条件，SOAP 在其特征基中执行 Adam，而 Muon 直接均衡动量矩阵的奇异值。文中比较各类方法的更新公式、几何解释、状态存储、计算代价与理论结论，并用两个核心引理梳理 Muon 的随机非凸收敛分析。数值部分包括病态矩阵分解、完整 ResNet-18 图像分类、微型语言模型、更新谱及 $K\in\{0,1,3,5,7\}$ 的近似深度消融。实验显示，矩阵方向的均衡有助于短程学习，但归一化方向也会使固定步长在最优解附近保留震荡；实际效果由样本效率、单步代价和步长策略共同决定。通过统一符号和数值比较，本文梳理已有方法的联系、性质与适用条件。
 \end{abstract}
-\noindent\textbf{关键词：} Muon；极分解；谱范数；随机非凸优化；动量；Newton--Schulz
-
+\noindent\textbf{关键词：} 矩阵优化；AdamW；Shampoo；SOAP；Muon；Newton--Schulz
 \input{sections/01_introduction}
 \input{sections/02_algorithm}
 \input{sections/03_theory}
 \input{sections/04_experiments}
-\input{sections/05_conclusion}
-\input{sections/06_reproduction}
-\clearpage
+\input{sections/05_comparison}
+\input{sections/06_conclusion}
 \bibliographystyle{unsrtnat}
 \bibliography{references}
-\clearpage
-\appendix
-\input{sections/appendix_legacy}
-\input{sections/04_legacy_experiments}
 \end{document}

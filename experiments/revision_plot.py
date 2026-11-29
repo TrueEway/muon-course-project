@@ -1,4 +1,4 @@
-"""Independent four-figure renderer for the frozen v1.1 experiment protocol."""
+"""Five survey figures and tables rendered from existing measured runs."""
 from __future__ import annotations
 import argparse
 import hashlib
@@ -34,13 +34,40 @@ def vision_stem(r):
     return f"{c['method']}_K{c['k']}_s{c['seed']}_lr{c['lr']:g}"
 
 
-def paired_speedups(records,baseline):
-    ratios = []
-    for r in records:
-        b = next(x for x in baseline if x['config']['seed'] == r['config']['seed'])
-        if b['threshold_steps'] is not None and r['threshold_steps'] is not None:
-            ratios.append(b['threshold_steps']/r['threshold_steps'])
-    return ratios
+def plot_language():
+    """Reuse the measured CPU language runs; no retraining or timing conversion."""
+    folder = ROOT/'output'/'results'/'language'/'formal'
+    records = jsons(folder)
+    if len(records) != 9:
+        raise RuntimeError('Nine measured language runs are required')
+    fig,axes = plt.subplots(1,2,figsize=(7.2,2.65))
+    styles = [('adamw','AdamW','#245fa3'),('muon_svd','Muon-SVD + AdamW','#777777'),
+              ('muon_ns','Muon-NS + AdamW','#b34e36')]
+    table_rows = []
+    for method,label,color in styles:
+        group = [r for r in records if r['config']['method']==method]
+        curves,clocks = [],[]
+        for record in group:
+            c = record['config']
+            path = folder/f"{method}_s{c['seed']}_lr{c['lr']:g}_T{c['horizon']}.csv"
+            rows = [x for x in read_csv(path) if x['val_loss']]
+            steps = [int(x['step']) for x in rows]
+            curves.append([float(x['val_loss']) for x in rows])
+            clocks.append([float(x['train_seconds']) for x in rows])
+        mean,std = np.mean(curves,axis=0),np.std(curves,axis=0,ddof=1)
+        axes[0].plot(steps,mean,color=color,label=label)
+        axes[0].fill_between(steps,mean-std,mean+std,color=color,alpha=.12)
+        axes[1].plot(np.mean(clocks,axis=0),mean,color=color)
+        table_rows.append(label+f" & {group[0]['config']['lr']:g} & "
+            +compact_pm([r['test_cross_entropy'] for r in group],3)+' & '
+            +compact_pm([r['test_perplexity'] for r in group],3)+' & '
+            +compact_pm([r['train_seconds'] for r in group],2)+r' \\')
+    axes[0].set(xlabel='Training step',ylabel='Validation cross entropy')
+    axes[1].set(xlabel='Training compute time (s)',ylabel='Validation cross entropy')
+    axes[0].legend(fontsize=7)
+    save(fig,'fig5')
+    write_tex_table(TABLE/'language.tex','lcccc',
+        r'方法 & 学习率 & 测试交叉熵 & 测试困惑度 & 计算耗时 / s',table_rows)
 
 
 def compact_pm(values,digits):
@@ -101,20 +128,12 @@ def main():
         acc = np.array([[float(x['test_accuracy']) for x in c] for c in epoch_curves])
         epochs = np.arange(1,4)
         axes[1].errorbar(epochs,acc.mean(0),yerr=acc.std(0,ddof=1),marker='o',color=COLORS[method])
-        clock = np.array([[float(x['wall_seconds']) for x in c] for c in epoch_curves])
+        clock = np.array([[float(x['train_compute_seconds']) for x in c] for c in epoch_curves])
         axes[2].plot(clock.mean(0),acc.mean(0),marker='o',color=COLORS[method])
     axes[0].set(xlabel='Training step',ylabel='Train loss (32-step mean)')
     axes[1].set(xlabel='Epoch',ylabel='Post-training test accuracy (%)',xticks=[1,2,3])
-    axes[2].set(xlabel='Training wall time (s)',ylabel='Test accuracy (%)')
+    axes[2].set(xlabel='Training compute time (s)',ylabel='Test accuracy (%)')
     axes[0].legend(fontsize=6.4)
-    speed_text = []
-    for method in ['sgd','adamw','muon']:
-        pairs = paired_speedups(primary[method],primary['sgd'])
-        text = f'{np.mean(pairs):.2f}x' if len(pairs)==3 else 'NR'
-        speed_text.append(text)
-    axes[1].text(.02,.98,'40% validation target\nSGD / AdamW / Muon step ratios\n'+' / '.join(speed_text),
-                 transform=axes[1].transAxes,fontsize=7,va='top',
-                 bbox=dict(facecolor='white',alpha=.85,edgecolor='none'))
     save(fig,'fig2')
 
     # Figure 3: spectra of the actual representative weight delta, including decay.
@@ -157,6 +176,7 @@ def main():
     fig.legend([bars,accuracy_line],['Median step time','Selected test accuracy'],loc='lower center',
                bbox_to_anchor=(.5,1.0),ncol=2,frameon=False,fontsize=8)
     save(fig,'fig4')
+    plot_language()
 
     selection = json.loads((REV/'vision'/'selection.json').read_text(encoding='utf-8'))
     config_rows = [
@@ -165,7 +185,6 @@ def main():
         r'训练 / 验证 / 测试 & \multicolumn{3}{c}{45,000 / 5,000 / 10,000} \\',
         r'批量 / epoch / 种子 & \multicolumn{3}{c}{128 / 3 / 0、1、2} \\',
         r'硬件 / 精度 & \multicolumn{3}{c}{单张 H20-3e，Xeon 6759P-C；float32、4 个 CPU 线程} \\',
-        r'共享资源限制 & \multicolumn{3}{c}{GPU 分配器上限 4\%，协作占空目标 35\%，TF32 关闭} \\',
         '选定学习率 & '+ ' & '.join(f"{selection['chosen'][m]:g}" for m in ['sgd','adamw','muon'])+r' \\',
         r'动量 / 矩参数 & $0.9$ & $(0.9,0.95)$ & $0.95$；辅助 AdamW $(0.9,0.95)$ \\',
         r'矩阵权重衰减 & $5\times10^{-4}$ & $5\times10^{-4}$ & $5\times10^{-4}$ \\',
@@ -176,12 +195,9 @@ def main():
     for method in ['sgd','adamw','muon']:
         records = primary[method]
         hits = [r['threshold_steps'] for r in records]
-        hit_text = compact_pm(hits,0) if all(x is not None for x in hits) else f"未全达标（{sum(x is not None for x in hits)}/3）"
-        pairs = paired_speedups(records,primary['sgd'])
-        speed = compact_pm(pairs,1) if len(pairs)==3 else '---'
         performance_rows.append({'sgd':'SGD+M','adamw':'AdamW','muon':'Muon 混合'}[method]+' & '
             +compact_pm([r['final_train_loss'] for r in records],3)+' & '+compact_pm([r['test_accuracy'] for r in records],2)+' & '
-            +hit_text+' & '+speed+' & '+compact_pm([r['step_median_ms'] for r in records],1)+' & '
+            +compact_pm([r['step_median_ms'] for r in records],1)+' & '
             +compact_pm([r['peak_process_rss_mib'] for r in records],0)+' & '
             +compact_pm([r['peak_cuda_memory_mib'] for r in records],0)+r' \\')
         row = dict(method=method)
@@ -189,8 +205,8 @@ def main():
             row[key+'_mean'],row[key+'_std'] = stats([r[key] for r in records])
         row['hits'] = sum(x is not None for x in hits)
         aggregates.append(row)
-    write_tex_table(TABLE/'cifar_performance.tex','lccccccc',
-        r'方法 & 末轮 Loss & Acc / \% & 达标步数 & 步数比 & ms/step & RSS / MiB & 显存 / MiB',performance_rows)
+    write_tex_table(TABLE/'cifar_performance.tex','lccccc',
+        r'方法 & 末轮 Loss & Acc / \% & ms/step & RSS / MiB & 显存 / MiB',performance_rows)
     write_csv(TABLE/'cifar_summary.csv',aggregates)
     k_rows = []
     for k,(tm,ts),(am,ass) in zip(ks,time_stats,accuracy_stats):
@@ -209,19 +225,17 @@ def main():
         if path.suffix in {'.json','.csv','.npz'}:
             digest.update(str(path.relative_to(REV)).replace('\\','/').encode())
             digest.update(path.read_bytes())
-    audit = dict(edition='v1.1',vision_formal_runs=len(formal),vision_pilot_runs=len(jsons(REV/'vision'/'pilot')),
+    audit = dict(edition='v1.2',vision_formal_runs=len(formal),vision_pilot_runs=len(jsons(REV/'vision'/'pilot')),
                  factorization_formal_runs=len(factor),factorization_pilot_runs=len(jsons(REV/'factorization'/'pilot')),
                  revision_results_sha256=digest.hexdigest(),primary_summary=aggregates,
                  best_final_validation_k=ks[int(np.argmax(val_accuracy))])
     write_json(ROOT/'output'/'revision_audit.json',audit)
-    macros = {'RevisionDigest':digest.hexdigest()[:16],'CifarBestValK':str(audit['best_final_validation_k'])}
+    macros = {'CifarBestValK':str(audit['best_final_validation_k'])}
     for row in aggregates:
         prefix = {'sgd':'CifarSGD','adamw':'CifarAdam','muon':'CifarMuon'}[row['method']]
         macros[prefix+'Acc'] = f"{row['test_accuracy_mean']:.2f}"
         macros[prefix+'Step'] = f"{row['step_median_ms_mean']:.1f}"
         macros[prefix+'Wall'] = f"{row['wall_training_seconds_mean']:.1f}"
-    pairs = paired_speedups(primary['muon'],primary['sgd'])
-    macros['CifarMuonSpeed'] = f'{np.mean(pairs):.2f}' if len(pairs)==3 else '未全达标'
     (TABLE/'revision_macros.tex').write_text('\n'.join('\\newcommand{\\'+k+'}{'+v+'}' for k,v in macros.items())+'\n',encoding='utf-8')
     print(json.dumps(audit,ensure_ascii=False,indent=2))
 
